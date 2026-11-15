@@ -4,19 +4,43 @@ robot_monitor:
     report_period_sec: 1.0
     summary_period_sec: 5.0
     slow_ratio: 0.7
-    topics: [scan, imu, odom]
+    debounce_bad_count: 3     # 连续 3 次异常才报警（NO_DATA/STALE 不防抖）
+    debounce_good_count: 2    # 连续 2 次正常才报恢复
+    topics: [scan, imu, odom, odom_filtered]
+
     scan:
       topic: /scan
       type: sensor_msgs/msg/LaserScan
       expected_hz: 10.0
       timeout_sec: 1.0
+      max_delay_sec: 0.0        # 0 = 关闭，真机测 ros2 topic delay 后再开
+      max_gap_sec: 0.5
+      min_valid_ratio: 0.05     # 只抓"几乎被完全遮挡"；迷宫里先别设高
+      freeze_timeout_sec: 3.0   # 仿真里请改成 0.0
+
     imu:
       topic: /imu
       type: sensor_msgs/msg/Imu
       expected_hz: 50.0
       timeout_sec: 0.5
+      max_delay_sec: 0.0
+      max_gap_sec: 0.1
+      freeze_timeout_sec: 2.0   # 仿真里请改成 0.0
+
     odom:
       topic: /odom
       type: nav_msgs/msg/Odometry
       expected_hz: 15.0
       timeout_sec: 0.5
+      max_delay_sec: 0.0
+      max_gap_sec: 0.3
+      freeze_timeout_sec: 0.0   # 静止时里程计本来就不变，不检查
+
+    odom_filtered:
+      topic: /odometry/filtered # 请按你的实际 EKF 输出话题名修改
+      type: nav_msgs/msg/Odometry
+      expected_hz: 0.0          # EKF 输出频率未实测，先不检查频率
+      timeout_sec: 0.5
+      max_delay_sec: 0.0
+      max_gap_sec: 0.0
+      freeze_timeout_sec: 0.0
