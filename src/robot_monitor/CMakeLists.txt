@@ -10,6 +10,8 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
+find_package(diagnostic_updater REQUIRED)
+find_package(diagnostic_msgs REQUIRED)
 
 add_executable(monitor src/monitor.cpp)
 target_include_directories(monitor PUBLIC
@@ -21,6 +23,8 @@ ament_target_dependencies(
   "rclcpp"
   "sensor_msgs"
   "nav_msgs"
+  "diagnostic_updater"
+  "diagnostic_msgs"
 )
 
 install(TARGETS monitor
