@@ -1,0 +1,8 @@
+analyzers:
+  ros__parameters:
+    path: Robot
+    sensors:
+      type: diagnostic_aggregator/GenericAnalyzer
+      path: Sensors
+      startswith: ['robot_monitor']
+      timeout: 5.0

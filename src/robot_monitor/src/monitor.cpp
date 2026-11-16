@@ -10,6 +10,8 @@
 #include <vector>
 
 #include "rclcpp/rclcpp.hpp"
+#include "diagnostic_msgs/msg/diagnostic_status.hpp"
+#include "diagnostic_updater/diagnostic_updater.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "sensor_msgs/msg/imu.hpp"
 #include "sensor_msgs/msg/laser_scan.hpp"
@@ -152,14 +154,18 @@ struct Channel
   Status pending{Status::NO_DATA};  // 正在"观察"的新状态
   int pending_count{0};             // 新状态已经连续出现了几次
 
+  Snapshot last_snap;               // [2b] report() 每秒更新，诊断任务只读这份
+
   rclcpp::SubscriptionBase::SharedPtr sub;
 };
 
 class RobotMonitor : public rclcpp::Node
 {
 public:
-  RobotMonitor() : Node("robot_monitor")
+  RobotMonitor() : Node("robot_monitor"), updater_(this)   // [2b] 初始化 updater_
   {
+    updater_.setHardwareID("fishbot");                     // [2b]
+
     const double window = declare_parameter("window_sec", 2.0);
     const double report_period = declare_parameter("report_period_sec", 1.0);
     const double summary_period = declare_parameter("summary_period_sec", 5.0);
@@ -199,6 +205,12 @@ public:
           name.c_str(), ch->type.c_str());
         continue;
       }
+
+      // [2b] 每个话题注册一个诊断任务
+      updater_.add(raw->name,
+        [this, raw](diagnostic_updater::DiagnosticStatusWrapper & stat) {
+          fill_diag(*raw, stat);
+        });
 
       RCLCPP_INFO(get_logger(),
         "monitoring %-14s %s (%s) hz=%.1f timeout=%.1f delay=%.2f gap=%.2f valid=%.2f freeze=%.1f",
@@ -307,6 +319,42 @@ private:
     return out;
   }
 
+  // [2b] 诊断任务：把 Channel 的当前状态翻译成 diagnostics 的级别和键值
+  void fill_diag(const Channel & ch, diagnostic_updater::DiagnosticStatusWrapper & stat)
+  {
+    using DS = diagnostic_msgs::msg::DiagnosticStatus;
+    const Snapshot & s = ch.last_snap;
+
+    switch (ch.status) {
+      case Status::NO_DATA:
+      case Status::STALE:
+        stat.summary(DS::ERROR, to_str(ch.status));
+        break;
+      case Status::OK:
+        stat.summary(DS::OK, "OK");
+        break;
+      default:
+        stat.summary(DS::WARN, to_str(ch.status));
+        break;
+    }
+
+    stat.add("topic", ch.topic);
+    stat.addf("rate_hz", "%.1f", s.rate);
+    stat.addf("expected_hz", "%.1f", ch.expected_hz);
+    stat.addf("age_sec", "%.2f", s.age);
+    stat.addf("max_gap_sec", "%.2f", s.max_gap);
+    if (!std::isnan(s.delay)) {
+      stat.addf("delay_sec", "%.3f", s.delay);
+    }
+    if (s.min_ratio >= 0.0) {
+      stat.addf("valid_ratio", "%.2f", s.min_ratio);
+    }
+    if (ch.freeze_timeout_sec > 0.0) {
+      stat.addf("unchanged_sec", "%.1f", s.frozen_sec);
+    }
+    stat.add("nonfinite", s.nonfinite ? "true" : "false");
+  }
+
   // 输出层：每秒调用一次
   void report()
   {
@@ -315,6 +363,7 @@ private:
 
     for (auto & ch : channels_) {
       const Snapshot s = ch->tracker.snapshot(t);
+      ch->last_snap = s;                                   // [2b] 缓存给诊断任务用
       const Status raw = evaluate(*ch, s);
       const Status prev = ch->status;
       debounce(*ch, raw);
@@ -341,6 +390,7 @@ private:
 
   std::vector<std::unique_ptr<Channel>> channels_;
   rclcpp::TimerBase::SharedPtr timer_;
+  diagnostic_updater::Updater updater_;                    // [2b]
   double slow_ratio_{0.7};
   int bad_count_{3};
   int good_count_{2};
