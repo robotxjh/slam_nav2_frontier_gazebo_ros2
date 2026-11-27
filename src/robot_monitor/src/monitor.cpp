@@ -43,7 +43,7 @@ public:
     std::lock_guard<std::mutex> lock(mutex_);
 
     // 冻结计时：数据指纹变了、第一次收到、或刚经历过断流，都重新计时
-    const bool outage = has_msg_ && (now - last_).seconds() > window_sec_;
+    const bool outage = has_msg_ && (now - last_).seconds() > window_sec_;  //两条消息间隔超过一个窗口 ⇒ 视为断流
     if (!has_msg_ || outage || r.fingerprint != last_fp_) {
       fp_since_ = now;
     }
@@ -88,7 +88,7 @@ public:
   }
 
 private:
-  struct Entry
+  struct Entry   //滑动窗口里的一条消息摘要，只保留窗口聚合必需的三项
   {
     rclcpp::Time t;
     bool nonfinite;
@@ -104,8 +104,8 @@ private:
 
   double window_sec_;
   std::deque<Entry> entries_;
-  rclcpp::Time last_{0, 0, RCL_ROS_TIME};
-  rclcpp::Time fp_since_{0, 0, RCL_ROS_TIME};
+  rclcpp::Time last_{0, 0, RCL_ROS_TIME};      //收到最近一条消息的时间
+  rclcpp::Time fp_since_{0, 0, RCL_ROS_TIME};  //当前这个指纹"是从什么时候开始保持不变的。它是冻结检测的核心
   uint64_t last_fp_{0};
   double last_delay_{std::numeric_limits<double>::quiet_NaN()};
   bool has_msg_{false};
@@ -137,7 +137,8 @@ static const char * to_str(Status s)
 struct Channel
 {
   Channel(const std::string & n, double window) : name(n), tracker(window) {}
-
+  
+  //通道要监控的内容
   std::string name;
   std::string topic;
   std::string type;
@@ -189,7 +190,7 @@ public:
       ch->freeze_timeout_sec = declare_parameter(name + ".freeze_timeout_sec", 0.0);
 
       if (ch->topic.empty() || ch->type.empty()) {
-        RCLCPP_ERROR(get_logger(), "[%s] topic/type not configured, skipped", name.c_str());
+        RCLCPP_ERROR(get_logger(), "[%s] topic/type 未配置, 已跳过", name.c_str());
         continue;
       }
 
@@ -201,7 +202,7 @@ public:
       } else if (ch->type == "sensor_msgs/msg/Imu") {
         ch->sub = make_sub<sensor_msgs::msg::Imu>(raw, qos);
       } else {
-        RCLCPP_ERROR(get_logger(), "[%s] unsupported type '%s', skipped",
+        RCLCPP_ERROR(get_logger(), "[%s] 不支持类型 '%s', 已经跳过",
           name.c_str(), ch->type.c_str());
         continue;
       }
@@ -267,11 +268,11 @@ private:
   }
 
   // 防抖：决定对外报告的状态要不要切换
-  void debounce(Channel & ch, Status raw)
+  void debounce(Channel & ch, Status raw)   //debounce是防抖的意思
   {
     // 断流类状态本身已有 timeout 作门槛，立刻生效
-    if (raw == Status::NO_DATA || raw == Status::STALE) {
-      ch.status = raw;
+    if (raw == Status::NO_DATA || raw == Status::STALE) {    //raw是本轮 evaluate() 刚算出的瞬时判定
+      ch.status = raw;   //ch.status当前已对外报告的状态（防抖后的稳定态）
       ch.pending = raw;
       ch.pending_count = 0;
       return;
