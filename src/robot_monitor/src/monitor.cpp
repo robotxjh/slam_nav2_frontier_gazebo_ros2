@@ -37,13 +37,14 @@ class RateTracker
 {
 public:
   explicit RateTracker(double window_sec) : window_sec_(window_sec) {}
-
-  void tick(const rclcpp::Time & now, const CheckResult & r)
+  //tick() 是 RateTracker 的“入口”——每收到一条消息就被调用一次，
+  //把 CheckResult 拆包、记录进滑动窗口，并更新“最新值”状态。它是统计层的“收数据”动作。
+  void tick(const rclcpp::Time & now, const CheckResult & r)   //
   {
     std::lock_guard<std::mutex> lock(mutex_);
 
     // 冻结计时：数据指纹变了、第一次收到、或刚经历过断流，都重新计时
-    const bool outage = has_msg_ && (now - last_).seconds() > window_sec_;  //两条消息间隔超过一个窗口 ⇒ 视为断流
+    const bool outage = has_msg_ && (now - last_).seconds() > window_sec_;
     if (!has_msg_ || outage || r.fingerprint != last_fp_) {
       fp_since_ = now;
     }
@@ -88,14 +89,14 @@ public:
   }
 
 private:
-  struct Entry   //滑动窗口里的一条消息摘要，只保留窗口聚合必需的三项
+  struct Entry
   {
     rclcpp::Time t;
     bool nonfinite;
     double ratio;
   };
 
-  void trim(const rclcpp::Time & now)
+  void trim(const rclcpp::Time & now)     //裁剪窗口
   {
     while (!entries_.empty() && (now - entries_.front().t).seconds() > window_sec_) {
       entries_.pop_front();
@@ -103,9 +104,9 @@ private:
   }
 
   double window_sec_;
-  std::deque<Entry> entries_;
-  rclcpp::Time last_{0, 0, RCL_ROS_TIME};      //收到最近一条消息的时间
-  rclcpp::Time fp_since_{0, 0, RCL_ROS_TIME};  //当前这个指纹"是从什么时候开始保持不变的。它是冻结检测的核心
+  std::deque<Entry> entries_;                    //历史：窗口内每条消息
+  rclcpp::Time last_{0, 0, RCL_ROS_TIME};        
+  rclcpp::Time fp_since_{0, 0, RCL_ROS_TIME};    //当前这份数据是从什么时候开始没变的
   uint64_t last_fp_{0};
   double last_delay_{std::numeric_limits<double>::quiet_NaN()};
   bool has_msg_{false};
@@ -137,8 +138,7 @@ static const char * to_str(Status s)
 struct Channel
 {
   Channel(const std::string & n, double window) : name(n), tracker(window) {}
-  
-  //通道要监控的内容
+
   std::string name;
   std::string topic;
   std::string type;
@@ -167,23 +167,24 @@ public:
   {
     updater_.setHardwareID("fishbot");                     // [2b]
 
-    const double window = declare_parameter("window_sec", 2.0);
-    const double report_period = declare_parameter("report_period_sec", 1.0);
-    const double summary_period = declare_parameter("summary_period_sec", 5.0);
-    slow_ratio_ = declare_parameter("slow_ratio", 0.7);
-    bad_count_ = declare_parameter("debounce_bad_count", 3);
-    good_count_ = declare_parameter("debounce_good_count", 2);
-    summary_every_ = std::max(1, static_cast<int>(summary_period / report_period + 0.5));
+    const double window = declare_parameter("window_sec", 2.0);                   // [2b] 统计窗口长度
+    const double report_period = declare_parameter("report_period_sec", 1.0);     // [2b] 每秒输出一次诊断
+    const double summary_period = declare_parameter("summary_period_sec", 5.0);   // [2b] 每 5 秒输出一次汇总
+    slow_ratio_ = declare_parameter("slow_ratio", 0.7);       //频率低于“期望值的 70%”算 SLOW
+    bad_count_ = declare_parameter("debounce_bad_count", 3);  //坏状态要连续出现 3 次切换
+    good_count_ = declare_parameter("debounce_good_count", 2);//好状态要连续出现 2 次切换
+    summary_every_ = std::max(1, static_cast<int>(summary_period / report_period + 0.5));   //
 
-    const auto names = declare_parameter("topics", std::vector<std::string>{});
-    const auto qos = rclcpp::SensorDataQoS();
+    const auto names = declare_parameter("topics", std::vector<std::string>{});  // [2b] 要监控的话题列表
+    const auto qos = rclcpp::SensorDataQoS();    // [2b] 传感器数据 QoS 配置
 
     for (const auto & name : names) {
       auto ch = std::make_unique<Channel>(name, window);
-      ch->topic = declare_parameter(name + ".topic", std::string(""));
+      ch->topic = declare_parameter(name + ".topic", std::string(""));   
       ch->type = declare_parameter(name + ".type", std::string(""));
       ch->expected_hz = declare_parameter(name + ".expected_hz", 0.0);
-      ch->timeout_sec = declare_parameter(name + ".timeout_sec", 1.0);
+      //从 ROS 参数服务器读一个叫 "<通道名>.timeout_sec" 的参数（读不到就用默认 1.0），把结果存进这个 Channel 的 timeout_sec 成员。
+      ch->timeout_sec = declare_parameter(name + ".timeout_sec", 1.0);  
       ch->max_delay_sec = declare_parameter(name + ".max_delay_sec", 0.0);
       ch->max_gap_sec = declare_parameter(name + ".max_gap_sec", 0.0);
       ch->min_valid_ratio = declare_parameter(name + ".min_valid_ratio", 0.0);
@@ -202,7 +203,7 @@ public:
       } else if (ch->type == "sensor_msgs/msg/Imu") {
         ch->sub = make_sub<sensor_msgs::msg::Imu>(raw, qos);
       } else {
-        RCLCPP_ERROR(get_logger(), "[%s] 不支持类型 '%s', 已经跳过",
+        RCLCPP_ERROR(get_logger(), "[%s] 不支持的消息类型 '%s', 已跳过",
           name.c_str(), ch->type.c_str());
         continue;
       }
@@ -225,7 +226,7 @@ public:
   }
 
 private:
-  // 为某种消息类型创建订阅：回调里只做"检查这条消息 + 记录"
+  // 为某种消息类型创建订阅：回调里做"检查这条消息 + 记录"
   template<typename Msg>
   rclcpp::SubscriptionBase::SharedPtr make_sub(Channel * raw, const rclcpp::QoS & qos)
   {
@@ -268,11 +269,11 @@ private:
   }
 
   // 防抖：决定对外报告的状态要不要切换
-  void debounce(Channel & ch, Status raw)   //debounce是防抖的意思
+  void debounce(Channel & ch, Status raw)
   {
     // 断流类状态本身已有 timeout 作门槛，立刻生效
-    if (raw == Status::NO_DATA || raw == Status::STALE) {    //raw是本轮 evaluate() 刚算出的瞬时判定
-      ch.status = raw;   //ch.status当前已对外报告的状态（防抖后的稳定态）
+    if (raw == Status::NO_DATA || raw == Status::STALE) {
+      ch.status = raw;
       ch.pending = raw;
       ch.pending_count = 0;
       return;
@@ -360,7 +361,7 @@ private:
   void report()
   {
     const auto t = now();
-    const bool print_summary = (++tick_ % summary_every_ == 0);
+    const bool print_summary = (++tick_ % summary_every_ == 0);   // 每 summary_every_ 秒输出一次汇总
 
     for (auto & ch : channels_) {
       const Snapshot s = ch->tracker.snapshot(t);
