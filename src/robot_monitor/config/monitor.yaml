@@ -21,7 +21,7 @@ robot_monitor:
     imu:
       topic: /imu
       type: sensor_msgs/msg/Imu
-      expected_hz: 50.0
+      expected_hz: 20.0
       timeout_sec: 0.5
       max_delay_sec: 0.0
       max_gap_sec: 0.1
@@ -30,17 +30,17 @@ robot_monitor:
     odom:
       topic: /odom
       type: nav_msgs/msg/Odometry
-      expected_hz: 15.0
+      expected_hz: 10.0
       timeout_sec: 0.5
       max_delay_sec: 0.0
       max_gap_sec: 0.3
       freeze_timeout_sec: 0.0   # 静止时里程计本来就不变，不检查
 
     odom_filtered:
-      topic: /odometry/filtered # 请按你的实际 EKF 输出话题名修改
+      topic: /odom/filtered  # EKF 输出里程计
       type: nav_msgs/msg/Odometry
       expected_hz: 0.0          # EKF 输出频率未实测，先不检查频率
-      timeout_sec: 0.5
+      timeout_sec: 0.5          
       max_delay_sec: 0.0
       max_gap_sec: 0.0
       freeze_timeout_sec: 0.0
