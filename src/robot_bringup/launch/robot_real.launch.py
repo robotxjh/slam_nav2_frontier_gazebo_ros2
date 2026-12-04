@@ -201,7 +201,7 @@ def generate_launch_description():
         # gazebo_gui,
         # spawn_robot,
         teleop_node,
-        slam_launch_node,
+        #slam_launch_node,
         delayed_navigation,
         frontier_node,
         ekf_node,
